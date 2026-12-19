@@ -40,6 +40,42 @@ def test_api_request_sends_keystone_token_only_in_authorization(monkeypatch):
     assert "refresh-secret" not in str(call.call_args)
 
 
+def test_absolute_expiry_applies_before_request(monkeypatch):
+    client = ApiClient("tenant")
+    stored = StoredCredentials("handle", "2030-01-01", "refresh", time.time() - 8 * 3600)
+    monkeypatch.setattr(client, "_stored", lambda: stored)
+    clear, send = mock.Mock(), mock.Mock()
+    monkeypatch.setattr(client, "clear_credentials", clear)
+    monkeypatch.setattr(client, "_json_request", send)
+    with pytest.raises(click.ClickException, match="8-hour"):
+        client.request("/v1/instances")
+    send.assert_not_called()
+    clear.assert_called_once_with()
+
+
+@pytest.mark.parametrize("status", [401, 502])
+def test_logout_never_refreshes_and_always_clears_the_keyring(monkeypatch, status):
+    client = ApiClient("tenant")
+    stored = StoredCredentials("handle", "2030-01-01", "refresh", time.time())
+    monkeypatch.setattr(client, "_stored", lambda: stored)
+    error = click.ClickException("expired or unavailable")
+    error.exit_code = status
+    clear, send = mock.Mock(), mock.Mock(side_effect=error)
+    monkeypatch.setattr(client, "clear_credentials", clear)
+    monkeypatch.setattr(client, "_json_request", send)
+    if status == 401:
+        client.logout()
+    else:
+        with pytest.raises(click.ClickException):
+            client.logout()
+    send.assert_called_once_with(
+        f"{client.api_url}/v1/auth/session",
+        method="DELETE",
+        headers={"Authorization": "Bearer handle"},
+    )
+    clear.assert_called_once_with()
+
+
 def test_gpu_flavor_becomes_boot_only_attachment(monkeypatch):
     conn = ApiConnection("roger")
     response = {

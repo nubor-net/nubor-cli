@@ -88,9 +88,9 @@ gh attestation verify nubor-0.3.0-linux-x86_64.tar.gz --repo nubor-net/nubor-cli
 ## Auth
 
 nubor never asks for or stores an OpenStack password in normal operation. Login
-uses OIDC Device Flow with MFA; OIDC refresh and Keystone tokens remain only in
-Credential Manager, Keychain or libsecret, and the session cannot exceed eight
-hours.
+uses OIDC Device Flow with MFA. The CLI keeps the OIDC refresh token and
+Nubor session handle in Credential Manager, Keychain or libsecret for up to
+eight hours. The API holds the scoped Keystone token on the server.
 
 ```bash
 nubor config configurations list
