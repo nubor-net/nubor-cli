@@ -38,6 +38,7 @@ def _resource(value: dict[str, Any]) -> ApiResource:
 
 @dataclass
 class StoredCredentials:
+    # Keep the existing keyring schema when the API returns an opaque session handle.
     keystone_token: str
     keystone_expires_at: str
     refresh_token: str
@@ -215,9 +216,7 @@ class ApiClient:
         return identity
 
     def _refresh(self, credentials: StoredCredentials) -> StoredCredentials:
-        if time.time() - credentials.session_started_at > MAX_SESSION_SECONDS:
-            self.clear_credentials()
-            raise click.ClickException("the 8-hour login session expired; run 'nubor auth login'")
+        self._check_lifetime(credentials)
         if not credentials.refresh_token:
             raise click.ClickException("run 'nubor auth login' to renew the session")
         discovery = self._discovery()
@@ -239,10 +238,16 @@ class ApiClient:
             raise click.ClickException("could not persist the renewed session")
         return refreshed
 
+    def _check_lifetime(self, credentials: StoredCredentials) -> None:
+        if time.time() - credentials.session_started_at >= MAX_SESSION_SECONDS:
+            self.clear_credentials()
+            raise click.ClickException("the 8-hour login session expired; run 'nubor auth login'")
+
     def request(self, path: str, *, method: str = "GET", data: dict[str, Any] | None = None) -> Any:
         credentials = self._stored()
         if credentials is None:
             raise click.ClickException("not logged in; run 'nubor auth login'")
+        self._check_lifetime(credentials)
         try:
             return self._json_request(
                 f"{self.api_url}{path}",
@@ -265,7 +270,15 @@ class ApiClient:
         credentials = self._stored()
         if credentials:
             try:
-                self.request("/v1/auth/session", method="DELETE")
+                # Revoke the original handle. A 401 means it is already invalid.
+                self._json_request(
+                    f"{self.api_url}/v1/auth/session",
+                    method="DELETE",
+                    headers={"Authorization": f"Bearer {credentials.keystone_token}"},
+                )
+            except click.ClickException as exc:
+                if exc.exit_code != 401:
+                    raise
             finally:
                 self.clear_credentials()
 

@@ -5,6 +5,14 @@ this project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 Release notes are generated from the entry for each version, so the headings are
 parsed by the release workflow and their format matters.
 
+## [0.7.1] - 2026-12-19
+
+### Fixed
+- The CLI checks the eight-hour login limit before each API request, even
+  when the stored token is still valid.
+- `nubor auth logout` revokes the original session without trying to renew it.
+  It clears saved credentials even if the API is unreachable.
+
 ## [0.7.0] - 2026-08-30
 
 ### Added
