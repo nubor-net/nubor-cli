@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import json
 import os
+import re
 import secrets
 import time
 import urllib.error
@@ -19,6 +21,8 @@ from typing import Any
 import click
 import keyring
 import openstack.exceptions
+
+from nubor.core.errors import CliError, http_code
 
 DEFAULT_API_URL = "https://api.nubor.net"
 DEFAULT_ISSUER = "https://auth.home.rogersbernat.me"
@@ -34,6 +38,31 @@ class ApiResource(SimpleNamespace):
 
 def _resource(value: dict[str, Any]) -> ApiResource:
     return ApiResource(**value)
+
+
+def _reply_error(status: int, payload: bytes) -> CliError:
+    """An error reply in its own words, whether it is an RFC 7807 problem, an
+    OAuth error or a bare {"error": ...}."""
+    try:
+        reply = json.loads(payload)
+    except ValueError:
+        reply = None
+    if not isinstance(reply, dict):
+        reply = {}
+    title, detail, error = reply.get("title"), reply.get("detail"), reply.get("error")
+    message = (
+        reply.get("error_description")
+        or (f"{title}: {detail}" if title and detail else title or detail or error)
+        or f"request failed ({status})"
+    )
+    # OAuth puts a code in "error" where others put a sentence, so check the shape.
+    codes = [c for c in (reply.get("code"), error) if re.fullmatch("[a-z][a-z0-9_]*", str(c or ""))]
+    return CliError(
+        str(message),
+        codes[0] if codes else http_code(status),
+        status=status,
+        request_id=reply.get("request_id"),
+    )
 
 
 @dataclass
@@ -122,24 +151,14 @@ class ApiClient:
                 parsed = json.loads(payload) if payload else None
                 return parsed, dict(result.headers.items()), result.status
         except urllib.error.HTTPError as exc:
-            payload = exc.read()
-            try:
-                detail = json.loads(payload) if payload else {}
-            except json.JSONDecodeError:
-                detail = {}
-            title = (
-                detail.get("error_description")
-                or detail.get("detail")
-                or detail.get("title")
-                or detail.get("error")
-                or f"request failed ({exc.code})"
-            )
-            error = click.ClickException(str(title))
-            error.exit_code = exc.code
-            raise error from None
-        except urllib.error.URLError as exc:
-            raise click.ClickException(
-                f"could not reach {urllib.parse.urlparse(url).netloc}"
+            raise _reply_error(exc.code, exc.read()) from None
+        # No connection, no reply in time, half a reply, or not JSON.
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            maybe_done = "it may have been done all the same; check before repeating it"
+            raise CliError(
+                f"no valid answer from {urllib.parse.urlparse(url).netloc}",
+                "unreachable",
+                hint=None if method == "GET" else maybe_done,
             ) from exc
 
     def _discovery(self) -> dict[str, Any]:
@@ -186,10 +205,10 @@ class ApiClient:
                     },
                 )
                 break
-            except click.ClickException as exc:
-                if exc.exit_code == 400 and "authorization_pending" in str(exc):
+            except CliError as exc:
+                if exc.code == "authorization_pending":
                     continue
-                if exc.exit_code == 400 and "slow_down" in str(exc):
+                if exc.code == "slow_down":
                     interval += 5
                     continue
                 raise
@@ -218,7 +237,7 @@ class ApiClient:
     def _refresh(self, credentials: StoredCredentials) -> StoredCredentials:
         self._check_lifetime(credentials)
         if not credentials.refresh_token:
-            raise click.ClickException("run 'nubor auth login' to renew the session")
+            raise CliError("run 'nubor auth login' to renew the session", "not_logged_in")
         discovery = self._discovery()
         oidc, _, _ = self._json_request(
             discovery["token_endpoint"],
@@ -241,12 +260,14 @@ class ApiClient:
     def _check_lifetime(self, credentials: StoredCredentials) -> None:
         if time.time() - credentials.session_started_at >= MAX_SESSION_SECONDS:
             self.clear_credentials()
-            raise click.ClickException("the 8-hour login session expired; run 'nubor auth login'")
+            raise CliError(
+                "the 8-hour login session expired; run 'nubor auth login'", "not_logged_in"
+            )
 
     def request(self, path: str, *, method: str = "GET", data: dict[str, Any] | None = None) -> Any:
         credentials = self._stored()
         if credentials is None:
-            raise click.ClickException("not logged in; run 'nubor auth login'")
+            raise CliError("not logged in; run 'nubor auth login'", "not_logged_in")
         self._check_lifetime(credentials)
         try:
             return self._json_request(
@@ -255,8 +276,8 @@ class ApiClient:
                 data=data,
                 headers={"Authorization": f"Bearer {credentials.keystone_token}"},
             )[0]
-        except click.ClickException as exc:
-            if exc.exit_code != 401:
+        except CliError as exc:
+            if exc.status != 401:
                 raise
         credentials = self._refresh(credentials)
         return self._json_request(
@@ -276,8 +297,8 @@ class ApiClient:
                     method="DELETE",
                     headers={"Authorization": f"Bearer {credentials.keystone_token}"},
                 )
-            except click.ClickException as exc:
-                if exc.exit_code != 401:
+            except CliError as exc:
+                if exc.status != 401:
                     raise
             finally:
                 self.clear_credentials()
@@ -286,7 +307,9 @@ class ApiClient:
 def _find(items: list[ApiResource], name_or_id: str, label: str) -> ApiResource | None:
     matches = [item for item in items if item.id == name_or_id or item.name == name_or_id]
     if len(matches) > 1:
-        raise click.ClickException(f"multiple {label}s found matching '{name_or_id}'")
+        raise openstack.exceptions.DuplicateResource(
+            f"multiple {label}s found matching '{name_or_id}'"
+        )
     return matches[0] if matches else None
 
 
@@ -295,7 +318,11 @@ class ComputeProxy:
         self.client = client
         self._metadata_keys: dict[str, str] = {}
 
-    def servers(self, **_: Any) -> list[ApiResource]:
+    def servers(self, all_projects: bool = False) -> list[ApiResource]:
+        if all_projects:  # ignoring it would make another project's image look unused
+            raise click.ClickException(
+                "listing every project's instances requires private break-glass mode (--direct)"
+            )
         return [_resource(item) for item in self.client.request("/v1/instances")]
 
     def find_server(self, name_or_id: str, ignore_missing: bool = True) -> ApiResource | None:
@@ -345,8 +372,8 @@ class ComputeProxy:
         while time.monotonic() < deadline:
             try:
                 self.get_server(server.id)
-            except click.ClickException as exc:
-                if exc.exit_code == 404:
+            except CliError as exc:
+                if exc.status == 404:
                     return
                 raise
             time.sleep(2)

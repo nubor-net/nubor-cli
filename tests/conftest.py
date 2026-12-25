@@ -21,5 +21,9 @@ def isolated_state(tmp_path, monkeypatch):
 def fake_conn(monkeypatch):
     """A mock connection wired into connect(); no test touches a network."""
     conn = mock.MagicMock()
+    # An empty cloud: creates look their name up first, and a mock "finds" anything.
+    conn.compute.find_server.return_value = None
+    conn.block_storage.find_volume.return_value = None
+    conn.container_infrastructure_management.find_cluster.return_value = None
     monkeypatch.setattr("nubor.core.config.openstack.connect", lambda **kwargs: conn)
     return conn

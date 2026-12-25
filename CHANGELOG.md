@@ -5,6 +5,44 @@ this project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 Release notes are generated from the entry for each version, so the headings are
 parsed by the release workflow and their format matters.
 
+## [Unreleased]
+
+### Added
+- Every `compute` and `container` list gives the `id` in JSON and YAML. Tables
+  stay as they were.
+- `--format` works on the commands that change something (create, delete,
+  start, stop, reboot, resize, prune, get-credentials). stdout then has only
+  the result.
+- With `--format json` or `yaml`, an error is one line of JSON with a stable
+  code. The new `AGENTS.md` lists the codes and explains how to use nubor from
+  a script or an AI agent.
+- With `--direct`, creating an instance, disk or cluster under a name that is
+  already taken is refused. Repeating a create whose reply was lost used to
+  leave two.
+
+### Changed
+- Deletions and `images prune` need a typed `y`. Enter alone now means no.
+- A failure exits with 1 and a wrong command line with 2. Errors from the Nubor
+  API used to exit with their HTTP status.
+- Questions, and the text before them, go to stderr.
+- `images prune` needs `--direct` for `--dry-run` too. Through the Nubor API it
+  could not see the instances of other projects, and listed their images as
+  unused.
+
+### Fixed
+- An unreachable cloud, a reply that never comes and a `--wait` that takes too
+  long print one line instead of a traceback. `NUBOR_DEBUG=1` brings the
+  traceback back.
+- `container clusters resize` asks Magnum for the API version that has it (1.7).
+  openstacksdk asks for none, which Magnum refuses, and does not read the reply
+  correctly either.
+- `container clusters describe NAME` gives the cluster's `id`. It gave the name.
+- `images prune` exits with 1 if an image could not be deleted.
+- `compute images list --format json` prints `[]` when nothing matches. It
+  printed nothing.
+- `compute instances ssh` no longer crashes when the Nubor API leaves out the
+  key pair, `os_admin_user` or `os_distro`.
+
 ## [0.7.1] - 2026-12-19
 
 ### Fixed

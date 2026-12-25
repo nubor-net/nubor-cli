@@ -13,6 +13,7 @@ from nubor.cli import main
 def _server(name="probe"):
     return SimpleNamespace(
         name=name,
+        id="s-1",
         status="ACTIVE",
         flavor={"original_name": "m1.tiny"},
         image={"id": "img-1"},
@@ -375,6 +376,7 @@ def test_images_list(fake_conn):
     fake_conn.image.images.return_value = [
         SimpleNamespace(
             name="ubuntu",
+            id="i-1",
             status="active",
             size=1024,
             visibility="public",
@@ -388,7 +390,7 @@ def test_images_list(fake_conn):
 
 def test_flavors_list(fake_conn):
     fake_conn.compute.flavors.return_value = [
-        SimpleNamespace(name="m1.tiny", vcpus=1, ram=512, disk=1, is_public=True)
+        SimpleNamespace(name="m1.tiny", id="f-1", vcpus=1, ram=512, disk=1, is_public=True)
     ]
 
     result = CliRunner().invoke(main, ["compute", "flavors", "list"])
@@ -402,6 +404,7 @@ def test_networks_list(fake_conn):
     fake_conn.network.networks.return_value = [
         SimpleNamespace(
             name="lan",
+            id="n-1",
             status="ACTIVE",
             is_shared=False,
             is_router_external=False,

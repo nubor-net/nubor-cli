@@ -9,6 +9,7 @@ import pytest
 
 from nubor.core.api import ApiClient, ApiConnection, ApiResource, StoredCredentials
 from nubor.core.config import _private_auth_url, _validate_private_connection
+from nubor.core.errors import CliError
 
 
 def test_api_rejects_plain_http_except_loopback():
@@ -58,8 +59,7 @@ def test_logout_never_refreshes_and_always_clears_the_keyring(monkeypatch, statu
     client = ApiClient("tenant")
     stored = StoredCredentials("handle", "2030-01-01", "refresh", time.time())
     monkeypatch.setattr(client, "_stored", lambda: stored)
-    error = click.ClickException("expired or unavailable")
-    error.exit_code = status
+    error = CliError("expired or unavailable", status=status)
     clear, send = mock.Mock(), mock.Mock(side_effect=error)
     monkeypatch.setattr(client, "clear_credentials", clear)
     monkeypatch.setattr(client, "_json_request", send)
