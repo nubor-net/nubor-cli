@@ -5,7 +5,7 @@ this project uses [semantic versioning](https://semver.org/spec/v2.0.0.html).
 Release notes are generated from the entry for each version, so the headings are
 parsed by the release workflow and their format matters.
 
-## [Unreleased]
+## [0.8.0] - 2026-12-25
 
 ### Added
 - Every `compute` and `container` list gives the `id` in JSON and YAML. Tables
