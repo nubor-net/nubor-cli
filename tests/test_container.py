@@ -19,7 +19,12 @@ def _named_mock(name, **attrs):
 def test_clusters_list(fake_conn):
     fake_conn.container_infrastructure_management.clusters.return_value = [
         SimpleNamespace(
-            name="prod", status="CREATE_COMPLETE", node_count=3, master_count=1, keypair="k"
+            name="prod",
+            uuid="c-1",
+            status="CREATE_COMPLETE",
+            node_count=3,
+            master_count=1,
+            keypair="k",
         )
     ]
     result = CliRunner().invoke(main, ["container", "clusters", "list"])
@@ -65,11 +70,13 @@ def test_clusters_delete_declined_makes_no_api_call(fake_conn):
 
 def test_clusters_resize_quiet_calls_magnum_resource_action(fake_conn):
     cluster = _named_mock("prod", uuid="c-1", status="UPDATE_COMPLETE", node_count=3)
-    fake_conn.container_infrastructure_management.find_cluster.return_value = cluster
+    magnum = fake_conn.container_infrastructure_management
+    magnum.find_cluster.return_value = cluster
+    magnum.post.return_value = mock.Mock(status_code=202)
 
     result = CliRunner().invoke(main, ["container", "clusters", "resize", "prod", "4", "-q"])
 
     assert result.exit_code == 0
-    cluster.resize.assert_called_once_with(
-        fake_conn.container_infrastructure_management, node_count=4
+    magnum.post.assert_called_once_with(
+        "/clusters/c-1/actions/resize", json={"node_count": 4}, microversion="1.7"
     )

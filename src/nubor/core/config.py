@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import ipaddress
 import os
-import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -16,6 +15,7 @@ import click
 import openstack
 
 from nubor.core.api import ApiConnection
+from nubor.core.errors import CliError
 
 STATE_DIR = Path.home() / ".config" / "nubor"
 ACTIVE_CONFIG_FILE = STATE_DIR / "active_configuration"
@@ -59,8 +59,8 @@ def _private_auth_url(value: str) -> bool:
 def _validate_private_connection(conn):
     auth_url = conn.config.get_auth_args().get("auth_url", "")
     if not _private_auth_url(auth_url):
-        raise click.ClickException(
-            "--direct accepts only private OpenStack authentication endpoints"
+        raise CliError(
+            "--direct accepts only private OpenStack authentication endpoints", "configuration"
         )
     return conn
 
@@ -76,9 +76,8 @@ def connect(cloud_override: str | None = None):
     except click.ClickException:
         raise
     except Exception as exc:  # noqa: BLE001 - surfaced directly to the user
-        click.echo(f"error: could not connect ({exc})", err=True)
-        click.echo(
-            "hint: check clouds.yaml / OS_* env vars for the private break-glass cloud",
-            err=True,
-        )
-        sys.exit(1)
+        raise CliError(
+            f"could not connect ({exc})",
+            "configuration",
+            hint="check clouds.yaml / OS_* env vars for the private break-glass cloud",
+        ) from exc

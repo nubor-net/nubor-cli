@@ -5,6 +5,7 @@ Authelia OIDC Device Flow and MFA, stores session material only in the operating
 system credential store, and uses project `roger` by default. Direct OpenStack
 access remains available only as explicit private-network break glass with
 `--direct`. Table output is the default; JSON and YAML are available for scripts.
+Scripts and AI agents: read [AGENTS.md](AGENTS.md).
 
 ## Commands
 
@@ -123,6 +124,10 @@ nubor compute instances ssh web1
 nubor compute instances ssh web1 -- -L 8080:localhost:80    # after -- goes to ssh
 ```
 
+Deletions happen only if you type `y`; Enter alone means no. With `--direct`,
+creating something under a name that is already taken is refused, so repeating
+a create never leaves you with two.
+
 `container clusters get-credentials` does what `gcloud container clusters
 get-credentials` does: it writes a kubeconfig entry for the cluster and makes it
 the current context, so `kubectl` works straight afterwards. The private key is
@@ -225,7 +230,8 @@ as a column.
 `nubor compute images prune` deletes images carrying neither `nubor_agent=true`
 nor `nubor_keep=true`. It lists what will go and prompts (`-q` to skip,
 `--dry-run` to stop after the list), and skips any image an instance is booted
-from.
+from. It needs `--direct`: the Nubor API does not show the instances of other
+projects, so it cannot tell which images they use.
 
 Mark your service images first — they are built by their own pipelines, will
 never carry the agent, and the cloud loses those services if they go:

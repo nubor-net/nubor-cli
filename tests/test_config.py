@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import click
 import pytest
 
 from nubor.core import config
@@ -36,14 +37,13 @@ def test_sdk_defaults_used_when_nothing_configured(monkeypatch):
     assert calls["kwargs"] == {}
 
 
-def test_connect_failure_exits_1_with_hint(monkeypatch, capsys):
+def test_connect_failure_exits_1_with_hint(monkeypatch):
     def boom(**kwargs):
         raise RuntimeError("no auth")
 
     monkeypatch.setattr("nubor.core.config.openstack.connect", boom)
-    with pytest.raises(SystemExit) as excinfo:
+    with pytest.raises(click.ClickException) as excinfo:
         config.connect()
-    assert excinfo.value.code == 1
-    err = capsys.readouterr().err
-    assert "could not connect" in err
-    assert "clouds.yaml" in err
+    assert excinfo.value.exit_code == 1
+    assert "could not connect" in excinfo.value.message
+    assert "clouds.yaml" in excinfo.value.hint

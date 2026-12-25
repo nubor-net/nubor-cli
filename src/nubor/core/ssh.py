@@ -147,10 +147,12 @@ def resolve_user(conn: Any, server: Any) -> tuple[str | None, str | None]:
     image = conn.image.find_image(image_id) if image_id else None
     if image is None:
         return None, None
-    if image.os_admin_user:
-        return image.os_admin_user, "image property os_admin_user"
+    # getattr: the SDK always has these two fields, an API reply may leave them out.
+    admin_user = getattr(image, "os_admin_user", None)
+    if admin_user:
+        return admin_user, "image property os_admin_user"
 
-    guessed = guess_user(image.name, image.os_distro)
+    guessed = guess_user(image.name, getattr(image, "os_distro", None))
     return (guessed, f"guessed from image '{image.name}'") if guessed else (None, None)
 
 
